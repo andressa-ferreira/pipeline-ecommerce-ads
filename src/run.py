@@ -2,6 +2,7 @@
 
 Uso: python -m src.run --fonte olist
      python -m src.run --fonte bcb
+     python -m src.run --fonte clima
 """
 
 import argparse
@@ -9,8 +10,9 @@ import logging
 import time
 from datetime import date, timedelta
 
-from src.connectors import bcb, olist
+from src.connectors import bcb, olist, open_meteo
 from src.load import carregar_raw, criar_cliente, ultima_data
+from src.referencias import cidades_principais, periodo_olist
 
 log = logging.getLogger("pipeline")
 
@@ -44,7 +46,24 @@ def rodar_bcb(client) -> None:
     log.info("raw.%s: %d linhas acrescentadas", tabela, linhas)
 
 
-FONTES = {"olist": rodar_olist, "bcb": rodar_bcb}
+def rodar_clima(client) -> None:
+    """Busca a chuva das cidades com mais pedidos, no período da Olist.
+
+    A Olist é histórica, então a tabela inteira é substituída: rodar duas
+    vezes dá o mesmo resultado.
+    """
+    inicio, fim = periodo_olist(client)
+    cidades = cidades_principais(client)
+    if cidades.empty:
+        raise RuntimeError("Nenhuma cidade encontrada. A carga da Olist em raw foi feita?")
+    log.info("Clima: %d cidades, de %s a %s", len(cidades), inicio, fim)
+
+    df = open_meteo.buscar_chuva(cidades, inicio, fim)
+    linhas = carregar_raw(client, df, "open_meteo_chuva", origem="open_meteo_archive")
+    log.info("raw.open_meteo_chuva: %d linhas gravadas", linhas)
+
+
+FONTES = {"olist": rodar_olist, "bcb": rodar_bcb, "clima": rodar_clima}
 
 
 def main() -> None:
