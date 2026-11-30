@@ -3,6 +3,7 @@
 import logging
 
 import pandas as pd
+from google.api_core.exceptions import NotFound
 from google.cloud import bigquery
 
 from src.config import PROJECT_ID
@@ -25,17 +26,22 @@ def preparar_raw(df: pd.DataFrame, origem: str):
     return df, schema
 
 
-def carregar_raw(client, df, tabela, origem, dataset="raw") -> int:
-    """Grava o DataFrame em dataset.tabela, substituindo o conteúdo anterior.
+def carregar_raw(client, df, tabela, origem, dataset="raw", substituir=True) -> int:
+    """Grava o DataFrame em dataset.tabela com um job de carga.
 
-    Usa um job de carga com WRITE_TRUNCATE: rodar duas vezes dá o mesmo
-    resultado, sem duplicar linhas.
+    substituir=True (padrão): troca o conteúdo da tabela (WRITE_TRUNCATE).
+    Rodar duas vezes dá o mesmo resultado, sem duplicar linhas.
+
+    substituir=False: acrescenta ao final (WRITE_APPEND). Quem chama deve
+    enviar só dados novos, para não duplicar.
     """
     df, schema = preparar_raw(df, origem)
-    job_config = bigquery.LoadJobConfig(
-        schema=schema,
-        write_disposition=bigquery.WriteDisposition.WRITE_TRUNCATE,
+    modo = (
+        bigquery.WriteDisposition.WRITE_TRUNCATE
+        if substituir
+        else bigquery.WriteDisposition.WRITE_APPEND
     )
+    job_config = bigquery.LoadJobConfig(schema=schema, write_disposition=modo)
     destino = f"{client.project}.{dataset}.{tabela}"
     job = client.load_table_from_dataframe(df, destino, job_config=job_config)
     job.result()
@@ -45,3 +51,19 @@ def carregar_raw(client, df, tabela, origem, dataset="raw") -> int:
             f"{destino}: {len(df)} linhas enviadas, {job.output_rows} gravadas"
         )
     return job.output_rows
+
+
+def ultima_data(client, tabela, coluna, formato="%d/%m/%Y", dataset="raw"):
+    """Maior data já carregada na tabela, ou None se ela não existe ou está vazia.
+
+    É a marca d'água da extração incremental: a próxima busca começa no dia seguinte.
+    """
+    sql = (
+        f"SELECT MAX(PARSE_DATE('{formato}', {coluna})) AS ultima "
+        f"FROM `{client.project}.{dataset}.{tabela}`"
+    )
+    try:
+        linha = next(iter(client.query(sql).result()))
+    except NotFound:
+        return None
+    return linha.ultima
