@@ -3,6 +3,7 @@
 Uso: python -m src.run --fonte olist
      python -m src.run --fonte bcb
      python -m src.run --fonte clima
+     python -m src.run --fonte anuncios
 """
 
 import argparse
@@ -10,9 +11,9 @@ import logging
 import time
 from datetime import date, timedelta
 
-from src.connectors import bcb, olist, open_meteo
+from src.connectors import ads_simulados, bcb, olist, open_meteo
 from src.load import carregar_raw, criar_cliente, ultima_data
-from src.referencias import cidades_principais, periodo_olist
+from src.referencias import cidades_principais, pedidos_por_dia, periodo_olist
 
 log = logging.getLogger("pipeline")
 
@@ -63,7 +64,28 @@ def rodar_clima(client) -> None:
     log.info("raw.open_meteo_chuva: %d linhas gravadas", linhas)
 
 
-FONTES = {"olist": rodar_olist, "bcb": rodar_bcb, "clima": rodar_clima}
+def rodar_anuncios(client) -> None:
+    """Gera os anúncios simulados no ritmo dos pedidos da Olist.
+
+    Como a Olist é histórica, as tabelas são substituídas por inteiro. A
+    semente é fixa: rodar duas vezes grava exatamente os mesmos números.
+    """
+    pedidos = pedidos_por_dia(client)
+    if pedidos.empty:
+        raise RuntimeError("Sem pedidos em raw. A carga da Olist foi feita?")
+    log.info("Anúncios: %d dias de pedidos, %s a %s", len(pedidos), pedidos["data"].min(), pedidos["data"].max())
+
+    for tabela, df in ads_simulados.gerar(pedidos).items():
+        linhas = carregar_raw(client, df, tabela, origem="ads_simulados")
+        log.info("raw.%s: %d linhas gravadas", tabela, linhas)
+
+
+FONTES = {
+    "olist": rodar_olist,
+    "bcb": rodar_bcb,
+    "clima": rodar_clima,
+    "anuncios": rodar_anuncios,
+}
 
 
 def main() -> None:

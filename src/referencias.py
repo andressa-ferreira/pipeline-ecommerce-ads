@@ -50,3 +50,23 @@ def cidades_principais(client, quantas: int = 10) -> pd.DataFrame:
     sql = SQL_CIDADES.format(projeto=client.project, quantas=quantas)
     linhas = [dict(linha.items()) for linha in client.query(sql).result()]
     return pd.DataFrame(linhas)
+
+
+SQL_PEDIDOS_DIA = """
+SELECT SUBSTR(o.order_purchase_timestamp, 1, 10) AS data,
+       COUNT(DISTINCT o.order_id) AS pedidos,
+       SAFE_DIVIDE(SUM(CAST(i.price AS FLOAT64)), COUNT(DISTINCT o.order_id)) AS ticket_medio
+FROM `{projeto}.raw.olist_orders` o
+LEFT JOIN `{projeto}.raw.olist_order_items` i ON i.order_id = o.order_id
+GROUP BY data
+ORDER BY data
+"""
+
+
+def pedidos_por_dia(client) -> pd.DataFrame:
+    """Pedidos e ticket médio (R$) por dia de compra, para calibrar os anúncios."""
+    sql = SQL_PEDIDOS_DIA.format(projeto=client.project)
+    linhas = [dict(linha.items()) for linha in client.query(sql).result()]
+    df = pd.DataFrame(linhas)
+    df["ticket_medio"] = df["ticket_medio"].fillna(df["ticket_medio"].mean())
+    return df
