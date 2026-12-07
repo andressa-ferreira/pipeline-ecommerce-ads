@@ -29,7 +29,7 @@ def tabela_markdown(linhas: list[dict]) -> str:
     if not linhas:
         return "_Sem linhas._"
     colunas = list(linhas[0].keys())
-    texto = lambda v: "–" if v is None else str(v)
+    texto = lambda v: "–" if v is None else str(v).replace("|", "\\|")
     saida = ["| " + " | ".join(colunas) + " |", "|" + "|".join(["---"] * len(colunas)) + "|"]
     for linha in linhas:
         saida.append("| " + " | ".join(texto(linha[c]) for c in colunas) + " |")
